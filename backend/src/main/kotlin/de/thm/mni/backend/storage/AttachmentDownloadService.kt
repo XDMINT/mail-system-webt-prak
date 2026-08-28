@@ -21,6 +21,7 @@ class AttachmentDownloadService(
         val attachment = attachmentRepository.findById(attachmentId).orElse(null)
             ?: throw ResourceNotFoundException("Attachment not found")
         val mail = attachment.mail ?: throw ResourceNotFoundException("Attachment not found")
+        // The download endpoint stays attachment-id based; mail scope is enforced here and the object key stays internal.
         val records = mail.id?.let(mailRecordService::getMailRecordByMailId).orEmpty()
         val canAccess = mail.source == MailSource.EXTERN ||
             mail.sender?.id == userId ||

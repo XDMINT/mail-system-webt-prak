@@ -35,7 +35,7 @@ class StorageController(
     @Operation(
         operationId = "getAttachment",
         summary = "Download or preview an attachment",
-        description = "Returns an attachment as a download. Safe raster images can be requested as an inline preview.",
+        description = "Returns an attachment as a download. The public API stays attachment-id based; the attachment is still authorized through its mail relation. Safe raster images can be requested as an inline preview.",
     )
     @ApiResponse(
         responseCode = "200",
