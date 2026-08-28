@@ -15,10 +15,6 @@ class UserService(private val userRepository: UserRepository){
         return userRepository.findById(id).orElse(null)
     }
 
-    fun existsUserByEmail(email: String): Boolean {
-        return userRepository.existsUserByEmail(email)
-    }
-
     fun getUserByEmail(email: String): User? {
         return userRepository.findUserByEmail(email)
     }

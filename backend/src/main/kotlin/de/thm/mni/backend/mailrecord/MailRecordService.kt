@@ -34,13 +34,6 @@ class MailRecordService(private val repository: MailRecordRepository) {
         return repository.findMailRecordByMailId(mailId)
     }
 
-    fun getAllIncomingMailsForUser(userId: UUID): List<Mail> {
-        return repository.findAllByUserId(userId)
-            .filter { it.type in RECIPIENT_TYPES }
-            .map { it.mail!! }
-            .filter { mail -> mail.status == MailStatus.SENT }
-    }
-
     fun getIncomingMailsForUser(userId: UUID, pageable: Pageable): Page<Mail> {
         return repository.findIncomingMailsForUser(
             userId = userId,

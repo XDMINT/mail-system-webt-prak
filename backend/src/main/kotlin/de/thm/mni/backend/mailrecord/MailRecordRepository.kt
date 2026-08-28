@@ -13,7 +13,6 @@ import java.util.UUID
 
 interface MailRecordRepository: CrudRepository<MailRecord, MailRecordId> {
     fun findMailRecordByMailId(mailId: UUID): MutableList<MailRecord>
-    fun findAllByUserId(userId: UUID): MutableList<MailRecord>
     @Query(
         value = """
             select m

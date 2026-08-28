@@ -20,7 +20,6 @@ export class MailEdit implements OnInit{
 
   protected mail = signal<Mail | null>(null);
   protected isLoading = signal(true);
-  protected attachments = signal<string[]>([]);
 
   ngOnInit() {
     this.loadMail(this.id);

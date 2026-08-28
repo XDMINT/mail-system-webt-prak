@@ -9,14 +9,12 @@ import de.thm.mni.backend.mailrecord.MailRecordRepository
 import de.thm.mni.backend.user.User
 import de.thm.mni.backend.user.UserRepository
 import de.thm.mni.backend.util.dto.SeedData
+import jakarta.transaction.Transactional
 import org.springframework.boot.CommandLineRunner
 import org.springframework.core.io.ClassPathResource
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
-import tools.jackson.databind.ObjectMapper
 import tools.jackson.core.type.TypeReference
-import kotlin.collections.forEach
-
+import tools.jackson.databind.ObjectMapper
 
 @Component
 class DatabaseInitializer(
@@ -24,91 +22,79 @@ class DatabaseInitializer(
     private val mailRepository: MailRepository,
     private val mailRecordRepository: MailRecordRepository,
 ): CommandLineRunner {
-    private val logger = LoggerFactory.getLogger(javaClass)
-
-    @Suppress("TooGenericExceptionCaught") // Invalid optional seed data must not prevent the application from starting.
+    @Transactional
     override fun run(vararg args: String) {
-        try {
-            val resource = ClassPathResource("data.json")
-
-            val objectMapper = ObjectMapper()
-            val jsonData: SeedData = objectMapper.readValue(
-                resource.inputStream,
-                object : TypeReference<SeedData>() {}
-            )
-            val usersDto = jsonData.users
-            val mailsDto = jsonData.mails
-
-            usersDto.forEach { dto ->
-                if (!userRepository.existsUserByEmail(dto.email)) {
-                    userRepository.save(
-                        User(
-                            firstName = dto.firstName,
-                            lastName = dto.lastName,
-                            email = dto.email,
-                            identityProviderSubject = dto.identityProviderSubject,
-                            externalContact = dto.externalContact,
-                        )
-                    )
-                }
-            }
-
-            mailsDto.forEach { dto ->
-                val sender = userRepository.findByEmail(dto.senderEmail)
-                if (sender == null) {
-                    logger.warn("Skipping seed mail because sender {} does not exist", dto.senderEmail)
-                    return@forEach
-                }
-
-                if (mailRepository.existsBySenderAndSubjectAndContent(sender, dto.subject, dto.content)) {
-                    return@forEach
-                }
-
-                val mail = Mail(
-                    sender = sender,
-                    subject = dto.subject,
-                    content = dto.content,
-                    attachments = mutableListOf()
-                )
-                if(dto.status == MailStatus.SENT) {
-                    mail.status = MailStatus.SENT
-                }
-                mail.source = dto.source
-                mail.externalMessageId = dto.externalMessageId
-                mail.externalSenderEmail = dto.externalSenderEmail
-                val createdMail = mailRepository.save(mail)
-                this.createMailRecords(createdMail, dto.toEmails, dto.ccEmails, dto.bccEmails)
-            }
-
-        } catch (e: Exception) {
-            logger.warn("Failed to initialize seed data", e)
+        val resource = ClassPathResource("data.json")
+        val objectMapper = ObjectMapper()
+        val jsonData: SeedData = resource.inputStream.use { inputStream ->
+            objectMapper.readValue(inputStream, object : TypeReference<SeedData>() {})
         }
 
+        jsonData.users.forEach { dto ->
+            if (!userRepository.existsUserByEmail(dto.email)) {
+                userRepository.save(
+                    User(
+                        firstName = dto.firstName,
+                        lastName = dto.lastName,
+                        email = dto.email,
+                        identityProviderSubject = dto.identityProviderSubject,
+                        externalContact = dto.externalContact,
+                    )
+                )
+            }
+        }
+
+        jsonData.mails.forEach { dto ->
+            val sender = checkNotNull(userRepository.findByEmail(dto.senderEmail)) {
+                "Cannot initialize seed mail because sender ${dto.senderEmail} does not exist"
+            }
+
+            if (mailRepository.existsBySenderAndSubjectAndContent(sender, dto.subject, dto.content)) {
+                return@forEach
+            }
+
+            val mail = Mail(
+                sender = sender,
+                subject = dto.subject,
+                content = dto.content,
+                attachments = mutableListOf(),
+            )
+            if (dto.status == MailStatus.SENT) {
+                mail.status = MailStatus.SENT
+            }
+            mail.source = dto.source
+            mail.externalMessageId = dto.externalMessageId
+            mail.externalSenderEmail = dto.externalSenderEmail
+            val createdMail = mailRepository.save(mail)
+            this.createMailRecords(createdMail, dto.toEmails, dto.ccEmails, dto.bccEmails)
+        }
     }
 
     private fun createMailRecords(
         mail: Mail,
         to: List<String>,
         cc: List<String>,
-        bcc: List<String>)
-    {
-        to.forEach { addr -> mailRecordRepository.save(MailRecord(
-            mail = mail,
-            user = userRepository.findUserByEmail(addr)!!,
-            type = MailType.TO
-        ))}
-
-        cc.forEach { addr -> mailRecordRepository.save(MailRecord(
-            mail = mail,
-            user = userRepository.findUserByEmail(addr)!!,
-            type = MailType.CC
-        ))}
-
-        bcc.forEach { addr -> mailRecordRepository.save(MailRecord(
-            mail = mail,
-            user = userRepository.findUserByEmail(addr)!!,
-            type = MailType.BCC
-        ))}
-
+        bcc: List<String>,
+    ) {
+        listOf(
+            MailType.TO to to,
+            MailType.CC to cc,
+            MailType.BCC to bcc,
+        ).forEach { (type, recipients) ->
+            recipients.forEach { email ->
+                mailRecordRepository.save(
+                    MailRecord(
+                        mail = mail,
+                        user = findRequiredSeedRecipient(email),
+                        type = type,
+                    )
+                )
+            }
+        }
     }
+
+    private fun findRequiredSeedRecipient(email: String): User =
+        checkNotNull(userRepository.findUserByEmail(email)) {
+            "Cannot initialize seed mail because recipient $email does not exist"
+        }
 }
