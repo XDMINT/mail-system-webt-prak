@@ -3,6 +3,7 @@ package de.thm.mni.backend.storage
 import de.thm.mni.backend.attachment.AttachmentPolicy
 import org.springframework.stereotype.Service
 import org.springframework.web.multipart.MultipartFile
+import java.util.UUID
 
 
 @Service
@@ -11,18 +12,21 @@ class FileStorageService(
     private val attachmentPolicy: AttachmentPolicy,
 ) {
 
-    fun saveFile(file: MultipartFile): StoredAttachment? {
-        if (file.isEmpty) return null
-        attachmentPolicy.validateFileSize(file.size)
-        return saveFile(file.originalFilename ?: "attachment", file.contentType, file.bytes)
+    fun saveFile(mailId: UUID?, file: MultipartFile?): StoredAttachment? {
+        val safeFile = requireNotNull(file) { "File must not be null" }
+        if (safeFile.isEmpty) return null
+        attachmentPolicy.validateFileSize(safeFile.size)
+        return saveFile(mailId, safeFile.originalFilename ?: "attachment", safeFile.contentType, safeFile.bytes)
     }
 
-    fun saveFile(fileName: String, contentType: String?, content: ByteArray): StoredAttachment {
-        attachmentPolicy.validateFileSize(content.size.toLong())
+    fun saveFile(mailId: UUID?, fileName: String?, contentType: String?, content: ByteArray?): StoredAttachment {
+        val safeContent = requireNotNull(content) { "File content must not be null" }
+        attachmentPolicy.validateFileSize(safeContent.size.toLong())
         return fileStorageRepository.saveFile(
+            mailId,
             attachmentPolicy.normalizeFileName(fileName),
             attachmentPolicy.normalizeContentType(contentType),
-            content,
+            safeContent,
         )
     }
 
