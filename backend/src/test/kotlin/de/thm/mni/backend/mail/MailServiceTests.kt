@@ -26,6 +26,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.mock.web.MockMultipartFile
 import org.junit.jupiter.api.Assertions.assertThrows
 import de.thm.mni.backend.error.ResourceCannotBeModifiedException
+import java.util.UUID
 
 @SpringBootTest
 @Transactional
@@ -174,16 +175,18 @@ class MailServiceTests @Autowired constructor(
     @Test
     fun `stored IMAP attachments are deleted when the database transaction rolls back`() {
         val content = byteArrayOf(1, 2, 3, 4)
-        val storedAttachment = StoredAttachment(
-            size = 4,
-            fileName = "test.txt",
-            mimeType = "text/plain",
-            path = "attachments/test.txt",
-        )
-        Mockito.`when`(fileStorageService.saveFile("test.txt", "text/plain", content))
-            .thenReturn(storedAttachment)
+        Mockito.`when`(fileStorageService.saveFile(Mockito.any(UUID::class.java), Mockito.eq("test.txt"), Mockito.eq("text/plain"), Mockito.eq(content)))
+            .thenAnswer { invocation ->
+                val mailId = invocation.getArgument<UUID>(0)
+                StoredAttachment(
+                    size = 4,
+                    fileName = "test.txt",
+                    mimeType = "text/plain",
+                    path = "mail/$mailId/attachments/test.txt",
+                )
+            }
 
-        mailService.createImportedMail(
+        val created = mailService.createImportedMail(
             senderEmail = "rollback-${System.nanoTime()}@example.com",
             subject = "Rollback attachment",
             content = "Test",
@@ -195,7 +198,7 @@ class MailServiceTests @Autowired constructor(
         TestTransaction.flagForRollback()
         TestTransaction.end()
 
-        Mockito.verify(fileStorageService).deleteFile("attachments/test.txt")
+        Mockito.verify(fileStorageService).deleteFile("mail/${created.id}/attachments/test.txt")
     }
 
     @Test
@@ -203,9 +206,10 @@ class MailServiceTests @Autowired constructor(
         val sender = userService.getUserByEmail("aallanson@example.com")!!
         val receiver = userService.getUserByEmail("svardey1@example.com")!!
         val file = MockMultipartFile("attachments", "note.txt", "text/plain", "hello".toByteArray())
-        Mockito.`when`(fileStorageService.saveFile(file)).thenReturn(
-            StoredAttachment(5, "note.txt", "text/plain", "attachments/note")
-        )
+        Mockito.`when`(fileStorageService.saveFile(Mockito.any(UUID::class.java), Mockito.eq(file))).thenAnswer { invocation ->
+            val mailId = invocation.getArgument<UUID>(0)
+            StoredAttachment(5, "note.txt", "text/plain", "mail/$mailId/attachments/note")
+        }
         val draft = mailService.createMail(
             MailCreate("Subject", "Content", mutableListOf(receiver.id!!), mutableListOf(), mutableListOf()),
             sender,
@@ -227,7 +231,8 @@ class MailServiceTests @Autowired constructor(
         )
 
         assertEquals(listOf(attachmentId), updated.attachments.map { it.id })
-        Mockito.verify(fileStorageService, Mockito.times(1)).saveFile(file)
+        assertEquals("mail/${draft.id}/attachments/note", draft.attachments.single().path)
+        Mockito.verify(fileStorageService, Mockito.times(1)).saveFile(Mockito.any(UUID::class.java), Mockito.eq(file))
     }
 
     @Test

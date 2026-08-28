@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.util.unit.DataSize
+import java.util.UUID
 
 class FileStorageServiceTests {
     private val repository = Mockito.mock(FileStorageRepository::class.java)
@@ -18,16 +19,17 @@ class FileStorageServiceTests {
     fun `rejects an oversized multipart file before storage`() {
         val file = MockMultipartFile("attachments", "large.bin", "application/octet-stream", ByteArray(5))
 
-        assertThrows(AttachmentTooLargeException::class.java) { service.saveFile(file) }
+        assertThrows(AttachmentTooLargeException::class.java) { service.saveFile(UUID.randomUUID(), file) }
         Mockito.verifyNoInteractions(repository)
     }
 
     @Test
     fun `normalizes file name and content type before storage`() {
-        val stored = StoredAttachment(2, "image.png", "image/png", "attachments/id")
-        Mockito.`when`(repository.saveFile("image.png", "image/png", byteArrayOf(1, 2))).thenReturn(stored)
+        val mailId = UUID.randomUUID()
+        val stored = StoredAttachment(2, "image.png", "image/png", "mail/$mailId/attachments/id")
+        Mockito.`when`(repository.saveFile(mailId, "image.png", "image/png", byteArrayOf(1, 2))).thenReturn(stored)
 
-        val result = service.saveFile("../image.png", "image/png; charset=UTF-8", byteArrayOf(1, 2))
+        val result = service.saveFile(mailId, "../image.png", "image/png; charset=UTF-8", byteArrayOf(1, 2))
 
         assertEquals(stored, result)
     }

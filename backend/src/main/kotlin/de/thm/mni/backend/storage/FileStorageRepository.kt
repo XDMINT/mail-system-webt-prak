@@ -47,20 +47,22 @@ class FileStorageRepository(
     @Volatile
     private var bucketReady = false
 
-    fun saveFile(fileName: String, contentType: String?, content: ByteArray): StoredAttachment {
+    fun saveFile(mailId: UUID?, fileName: String?, contentType: String?, content: ByteArray?): StoredAttachment {
         ensureBucket()
 
-        val objectKey = "attachments/${UUID.randomUUID()}"
+        val objectKey = "mail/${requireNotNull(mailId) { "Mail id must not be null" }}/attachments/${UUID.randomUUID()}"
+        val safeFileName = requireNotNull(fileName) { "File name must not be null" }
+        val safeContent = requireNotNull(content) { "File content must not be null" }
 
         val request = PutObjectRequest.builder()
             .bucket(bucket)
             .key(objectKey)
-            .contentLength(content.size.toLong())
+            .contentLength(safeContent.size.toLong())
             .contentType(contentType ?: "application/octet-stream")
-            .metadata(mapOf("file-name" to fileName))
+            .metadata(mapOf("file-name" to safeFileName))
             .build()
 
-        s3Client.putObject(request, RequestBody.fromBytes(content))
+        s3Client.putObject(request, RequestBody.fromBytes(safeContent))
 
         return StoredAttachment(
             size = content.size.toLong(),
