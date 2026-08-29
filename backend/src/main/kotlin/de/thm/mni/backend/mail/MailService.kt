@@ -76,7 +76,6 @@ class MailService(
     @Transactional
     fun createMail(mail: MailCreate, sender: User,  attachments: List<MultipartFile>): Mail {
         validateRecipientRoles(mail.toIds, mail.ccIds, mail.bccIds)
-        val storedAttachments = storeUploadedFiles(attachments)
 
         val mailEntity = Mail(
             sender = sender,
@@ -85,8 +84,11 @@ class MailService(
             attachments = mutableListOf()
         )
 
-        this.connectAttachmentsToMail(mailEntity, storedAttachments)
         val createdMail = mailRepository.save(mailEntity)
+        val storedAttachments = storeUploadedFiles(createdMail.id!!, attachments)
+
+        this.connectAttachmentsToMail(createdMail, storedAttachments)
+        mailRepository.save(createdMail)
 
         this.createMailRecordsFromIds(createdMail, mail.toIds, mail.ccIds, mail.bccIds)
         return createdMail
@@ -117,10 +119,11 @@ class MailService(
         mailEntity.sentAt = receivedAt
         mailEntity.trackingCode = extractTrackingCode(subject)
 
-        val storedAttachments = storeImportedFiles(attachments)
-
-        connectAttachmentsToMail(mailEntity, storedAttachments)
         val createdMail = mailRepository.save(mailEntity)
+        val storedAttachments = storeImportedFiles(createdMail.id!!, attachments)
+
+        connectAttachmentsToMail(createdMail, storedAttachments)
+        mailRepository.save(createdMail)
 
         userService.getInternalUsers()
             .forEach { receiver ->
@@ -193,7 +196,7 @@ class MailService(
         val removedAttachments = existingMail.attachments
             .filter { requireNotNull(it.id) !in mail.retainedAttachmentIds }
         val removedAttachmentPaths = removedAttachments.map { it.path }
-        val storedAttachments = storeUploadedFiles(attachments)
+        val storedAttachments = storeUploadedFiles(existingMail.id!!, attachments)
         removedAttachments.forEach(existingMail::removeAttachment)
         this.connectAttachmentsToMail(existingMail, storedAttachments)
 
@@ -250,10 +253,10 @@ class MailService(
         return "TICKET-${UUID.randomUUID().toString().take(TRACKING_CODE_LENGTH).uppercase()}"
     }
 
-    private fun storeUploadedFiles(files: List<MultipartFile>): MutableList<StoredAttachment> {
+    private fun storeUploadedFiles(mailId: UUID, files: List<MultipartFile>): MutableList<StoredAttachment> {
         val storedFiles = mutableListOf<StoredAttachment>()
         files.forEach { file ->
-            fileStorageService.saveFile(file)?.let { storedFile ->
+            fileStorageService.saveFile(mailId, file)?.let { storedFile ->
                 storedFiles.add(storedFile)
                 deleteFileOnRollback(storedFile.path)
             }
@@ -261,10 +264,10 @@ class MailService(
         return storedFiles
     }
 
-    private fun storeImportedFiles(files: List<ImportedAttachment>): MutableList<StoredAttachment> {
+    private fun storeImportedFiles(mailId: UUID, files: List<ImportedAttachment>): MutableList<StoredAttachment> {
         val storedFiles = mutableListOf<StoredAttachment>()
         files.forEach { file ->
-            val storedFile = fileStorageService.saveFile(file.fileName, file.contentType, file.bytes)
+            val storedFile = fileStorageService.saveFile(mailId, file.fileName, file.contentType, file.bytes)
             storedFiles.add(storedFile)
             deleteFileOnRollback(storedFile.path)
         }
